@@ -1,0 +1,140 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Never get locked out by your own phone",
+        "description": "Home Assistant blocks a device after too many failed logins. That stops strangers, but it can also lock out your own phone when an app keeps using an old login.\n\nHere you choose which devices are never blocked. **A protected device can keep guessing passwords**, so only add ones you trust.\n\nTap Submit, then **Add protected device** on the next page."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "This is already set up. Open it and tap Add protected device."
+    }
+  },
+  "config_subentries": {
+    "device": {
+      "initiate_flow": {
+        "user": "Add protected device",
+        "reconfigure": "Edit"
+      },
+      "entry_type": "Protected device",
+      "step": {
+        "user": {
+          "title": "What do you want to protect?",
+          "description": "Choose from the devices Home Assistant can see, or type an address.",
+          "data": {
+            "pick": "Device"
+          },
+          "data_description": {
+            "pick": "Not listed? Open Home Assistant on that device and add it from there, or type its address. It's in the device's Wi-Fi settings."
+          }
+        },
+        "details": {
+          "title": "Check the details",
+          "description": "**Addresses can change.** Your router may give this device a new one later, and then it isn't protected any more. To stop that, reserve its address in your router's settings.",
+          "data": {
+            "name": "Name",
+            "address": "Address"
+          },
+          "data_description": {
+            "name": "Anything you'll recognize, like My phone.",
+            "address": "The device's address on your home network, like 192.168.1.20."
+          }
+        },
+        "details_network": {
+          "title": "Protect a whole network?",
+          "description": "**Every device on this network could guess passwords without ever being blocked**, including guests' devices and ones you add later.\n\nDon't do this if you open Home Assistant from the internet through your own router or a reverse proxy: strangers could then look like they're at home. Protecting single devices is safer.",
+          "data": {
+            "name": "Name",
+            "address": "Address"
+          },
+          "data_description": {
+            "name": "Anything you'll recognize, like Home network.",
+            "address": "The network, like 192.168.1.0/24."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit protected device",
+          "description": "If this device got blocked anyway, its address probably changed. Look it up in the device's Wi-Fi settings and enter it here.",
+          "data": {
+            "name": "Name",
+            "address": "Address"
+          },
+          "data_description": {
+            "name": "Anything you'll recognize, like My phone.",
+            "address": "The device's address on your home network, like 192.168.1.20."
+          }
+        },
+        "details_this": {
+          "title": "Is this your device?",
+          "description": "**Compare this address with the one in your device's Wi-Fi settings.** If they're different, close this. It could be your router's, a VPN's or a proxy's address, and protecting that would let everyone who comes in through it guess passwords.\n\n**Addresses can change.** Your router may give this device a new one later, and then it isn't protected any more. To stop that, reserve its address in your router's settings.",
+          "data": {
+            "name": "Name",
+            "address": "Address"
+          },
+          "data_description": {
+            "name": "Anything you'll recognize, like My phone.",
+            "address": "The device's address on your home network, like 192.168.1.20."
+          }
+        }
+      },
+      "error": {
+        "bad_address": "That isn't an address. It should look like 192.168.1.20.",
+        "host_bits": "This could mean one device or a whole network. For one device, leave off the slash and what comes after it. For a whole network, end it in .0, like 192.168.1.0/24.",
+        "too_wide": "That covers too many addresses. A home network usually ends in /24.",
+        "duplicate": "This one is already protected."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved. It works right away."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Let a blocked device back in",
+        "description": "These devices failed to log in too many times and are blocked now.",
+        "data": {
+          "blocked": "Blocked devices",
+          "protect": "Never block them again"
+        },
+        "data_description": {
+          "blocked": "Only choose ones you recognize. An unknown device could be someone trying to get in.",
+          "protect": "Adds them to your protected devices. They can then keep guessing passwords."
+        }
+      },
+      "none": {
+        "title": "Nothing is blocked",
+        "description": "No device is blocked from logging in right now.\n\nTo change your protected devices, close this and use **Add protected device**, or the menu next to a device."
+      }
+    },
+    "error": {
+      "none_selected": "Choose at least one device, or close this window."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "banned": {
+        "name": "Ban Allowlist banned IPs"
+      }
+    }
+  },
+  "exceptions": {
+    "unsupported_core": {
+      "message": "This version of Home Assistant changed how IP bans work. Ban Allowlist needs an update."
+    }
+  },
+  "issues": {
+    "unsupported_core": {
+      "title": "Ban Allowlist doesn't work with this Home Assistant version",
+      "description": "Home Assistant changed how it blocks devices, so **your protected devices can be blocked again**. Check for an update to Ban Allowlist."
+    },
+    "bans_off": {
+      "title": "Home Assistant isn't blocking anyone",
+      "description": "Ban Allowlist has nothing to do, because Home Assistant's own IP banning is off or has no limit set.\n\nTo use it, go to **Settings → System → Network**, open the HTTP server settings, and under **IP banning** turn it on and choose how many failed logins are allowed, such as 5. On older versions this is `ip_ban_enabled` and `login_attempts_threshold` under `http:` in configuration.yaml.\n\nIf you want to leave it off, you don't need Ban Allowlist."
+    },
+    "left_out": {
+      "title": "Some addresses are no longer protected",
+      "description": "Ban Allowlist couldn't move these over from your old list:\n\n{items}\n\nTo protect them again, open Ban Allowlist and use **Add protected device**."
+    }
+  }
+}
