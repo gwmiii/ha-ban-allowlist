@@ -103,6 +103,10 @@ pytest
 
 The tests make real failed logins against a real Home Assistant web server.
 
+## Support
+
+Ban Allowlist is free. If it saved you from a lockout, you can [buy me a coffee](https://buymeacoffee.com/gwmiii).
+
 ## License
 
 Copyright (C) 2026 gwmiii
