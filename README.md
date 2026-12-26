@@ -28,7 +28,7 @@ Everyone else is still banned as usual.
     login_attempts_threshold: 5
   ```
 
-  Without it, Home Assistant never blocks anyone and you don't need this. Ban Allowlist tells you under **Settings → System → Repairs**.
+  Without it, Home Assistant never blocks anyone and you don't need this. Ban Allowlist tells you when you install it, when you open **Configure**, and under **Settings → System → Repairs**.
 
 ## Install
 
@@ -60,13 +60,18 @@ You can also protect a whole network, such as `192.168.1.0/24`. **That covers ev
 
 ## Let a blocked device back in
 
-When a device gets blocked, a notification tells you which one. Open Ban Allowlist, tap **Configure** (the gear), choose the device and tap **Submit**. There's no restart. Turn on **Never block them again** to protect it from now on.
+When a device gets blocked, a notification tells you which one. Open Ban Allowlist, tap **Configure** (the gear), then **Let a blocked device back in**. Choose the device and tap **Submit**. There's no restart. Turn on **Never block them again** to protect it from now on.
+
+**See what was blocked lately** lists the unprotected devices that were blocked in the last 2 days, or 30 if you ask for it, and lets you protect them. The list is kept only in your Home Assistant.
+
+Addresses from outside your home get an extra warning before you can protect them, because they're usually strangers trying to break in.
 
 ## What it adds
 
 | | |
 |---|---|
-| `sensor.ban_allowlist_banned_ips` | How many addresses are banned now. Attributes: `banned` and `never_banned`. |
+| `sensor.ban_allowlist_banned_ips` | How many addresses are banned now, or unknown when IP banning is off. Attributes: `banned`, `never_banned` and `banning_enabled`. |
+| `binary_sensor.ban_allowlist_ip_banning` | Whether Home Assistant's own IP banning is on. |
 | Event `ban_allowlist_prevented` | Fired instead of a ban. Data: `ip` and `attempts`. |
 | Notifications | One when a device is blocked, with how to let it back in. One when a protected device keeps failing to log in. |
 

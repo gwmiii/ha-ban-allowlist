@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.1.0 (beta)
+
+- See what was blocked in the last 2 days (or 30), and protect a device from there
+- An extra warning before you can protect an address from outside your home
+- Says so on the setup and Configure screens when Home Assistant's IP banning is off, with a new sensor for it. The banned count is then unknown instead of 0
+
 ## 4.0.1
 
 - The license is now GPL-3.0 (was MIT)

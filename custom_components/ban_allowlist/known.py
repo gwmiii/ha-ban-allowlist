@@ -8,7 +8,7 @@ from homeassistant.components import network
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.http import current_request
 
-from .bans import normalize
+from .bans import is_home, normalize
 
 TRACKER = "device_tracker"
 # Any of these means something sits between the person and Home Assistant, so the address we see may be that something's.
@@ -21,9 +21,7 @@ def _private(text: object) -> str | None:
         addr = ip_address(normalize(str(text)))
     except ValueError:
         return None
-    if addr.is_loopback or addr.is_link_local or addr.is_unspecified or addr.is_multicast:
-        return None
-    return str(addr) if addr.is_private else None
+    return str(addr) if is_home(str(addr)) else None
 
 
 def devices(hass: HomeAssistant) -> dict[str, str]:
@@ -53,7 +51,7 @@ async def home_network(hass: HomeAssistant) -> str | None:
             continue
         for ip in adapter["ipv4"]:
             net = ip_network(f"{ip['address']}/{ip['network_prefix']}", strict=False)
-            if isinstance(net, IPv4Network) and net.is_private and not net.is_loopback and 16 <= net.prefixlen <= 30:
+            if isinstance(net, IPv4Network) and 16 <= net.prefixlen <= 30 and is_home(str(net)):
                 return str(net)
     return None
 

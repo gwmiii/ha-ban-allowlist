@@ -22,7 +22,7 @@ from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from . import bans, known
+from . import bans, history, known
 from .const import (
     CONF_OLD_LIST,
     DOMAIN,
@@ -35,7 +35,7 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 HA_BAN_TITLE = "Banning IP address"
 
 
@@ -94,6 +94,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _issue(hass, ISSUE_UNSUPPORTED, not ok, ir.IssueSeverity.ERROR)
     if not ok:
         raise ConfigEntryError(translation_domain=DOMAIN, translation_key=ISSUE_UNSUPPORTED)
+    entry.runtime_data = past = history.History(hass)
+    await past.async_load()
     enabled = bans.bans_enabled(hass)
     _issue(hass, ISSUE_BANS_OFF, not enabled, ir.IssueSeverity.WARNING)
 
@@ -142,7 +144,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 banned = not active or not bans.matches(remote_addr, nets)
                 if banned:
                     await original_add_ban(remote_addr)
+            if banned and not active:  # unloaded while it waited: leave no trace
+                return
             if banned:
+                past.add(str(remote_addr), known.name_for(hass, str(remote_addr), bans.allowed(entry)))
                 async_dispatcher_send(hass, SIGNAL_CHANGED)
                 return
         attempts = app[bans.KEY_FAILED_LOGIN_ATTEMPTS].pop(remote_addr, 0)
@@ -225,10 +230,13 @@ def _once_started(hass: HomeAssistant, action):
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Take the guard away again."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        await entry.runtime_data.async_save()
+    return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Leave no notices behind."""
+    """Leave nothing behind."""
+    await history.store(hass).async_remove()
     for issue in (ISSUE_BANS_OFF, ISSUE_LEFT_OUT, ISSUE_UNSUPPORTED):
         ir.async_delete_issue(hass, DOMAIN, issue)

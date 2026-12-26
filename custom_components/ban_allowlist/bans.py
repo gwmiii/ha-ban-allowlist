@@ -21,7 +21,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import yaml as yaml_util
 from homeassistant.util.file import write_utf8_file_atomic
 
-from .const import LOCK, MIN_PREFIX, SUBENTRY_DEVICE
+from .const import HOME_NETWORKS, LOCK, MIN_PREFIX, SUBENTRY_DEVICE
 
 try:
     from homeassistant.components.http.ban import (
@@ -82,6 +82,15 @@ def normalize(text: str) -> str:
 def _unmap(addr: Address) -> Address:
     """::ffff:192.168.1.5 is 192.168.1.5."""
     return getattr(addr, "ipv4_mapped", None) or addr
+
+
+_HOME = [ip_network(n) for n in HOME_NETWORKS]
+
+
+def is_home(item: str) -> bool:
+    """Is this address, or this whole network, one that home networks use?"""
+    net = ip_network(normalize(item.split("%")[0]))
+    return any(net.version == home.version and net.subnet_of(home) for home in _HOME)
 
 
 def networks(items: Iterable[str]) -> list[Network]:

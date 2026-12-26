@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .bans import allowed, current_bans
+from .bans import allowed, bans_enabled, current_bans
 from .const import SIGNAL_CHANGED
 
 
@@ -44,11 +44,11 @@ class BannedAddresses(SensorEntity):
         self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_CHANGED, self.async_write_ha_state))
 
     @property
-    def native_value(self) -> int:
-        """Return the number of banned addresses."""
-        return len(current_bans(self.hass))
+    def native_value(self) -> int | None:
+        """Return the number of banned addresses. Unknown when banning is off: 0 would look like all is well."""
+        return len(current_bans(self.hass)) if bans_enabled(self.hass) else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return both lists."""
-        return {"banned": current_bans(self.hass), "never_banned": allowed(self._entry)}
+        return {"banning_enabled": bans_enabled(self.hass), "banned": current_bans(self.hass), "never_banned": allowed(self._entry)}

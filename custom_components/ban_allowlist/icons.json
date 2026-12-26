@@ -1,1 +1,17 @@
-{ "entity": { "sensor": { "banned": { "default": "mdi:shield-lock-outline" } } } }
+{
+  "entity": {
+    "sensor": {
+      "banned": {
+        "default": "mdi:shield-lock-outline"
+      }
+    },
+    "binary_sensor": {
+      "banning": {
+        "default": "mdi:shield-off-outline",
+        "state": {
+          "on": "mdi:shield-check-outline"
+        }
+      }
+    }
+  }
+}
