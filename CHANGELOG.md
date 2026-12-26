@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The license is now GPL-3.0 (was MIT)
+
 ## 4.0.0
 
 - Every protected device has its own row, with its own edit and delete

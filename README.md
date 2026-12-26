@@ -105,4 +105,8 @@ The tests make real failed logins against a real Home Assistant web server.
 
 ## License
 
-[MIT](LICENSE)
+Copyright (C) 2026 gwmiii
+
+[GNU General Public License v3.0](LICENSE). You can use, change and share this. If you share it, changed or not, you have to pass it on under the same license, with the source code. There is no warranty.
+
+Version 4.0.0 was released under the MIT license.
