@@ -2,6 +2,7 @@ name: Checks
 on:
   push:
   pull_request:
+  workflow_dispatch: # a Run button on the Actions page
   schedule:
     - cron: "0 6 * * 1" # weekly: catches a new Home Assistant that breaks it
 permissions:
