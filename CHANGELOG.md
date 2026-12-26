@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.0.1
 
 - The license is now GPL-3.0 (was MIT)
 
