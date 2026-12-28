@@ -20,23 +20,29 @@ Everyone else is still banned as usual.
 ## What you need
 
 - Home Assistant 2026.10 or newer
-- IP banning turned on, under **Settings → System → Network**, in the HTTP server settings. On older versions, use `configuration.yaml`:
+- A limit on failed logins. Home Assistant has none by default, and then it never blocks anyone:
+  1. Go to **Settings → System → Network** and open **IP banning** under **HTTP server**.
+  2. Make sure **Enable IP banning** is on, and turn **Unlimited login attempts** off.
+  3. Set **Login attempts before ban** to 5, for example. Select **Save**, then **Save and restart**.
+  4. When Home Assistant is back, it asks about the new settings. Tap **Confirm** within 5 minutes, or the change is undone.
 
-  ```yaml
-  http:
-    ip_ban_enabled: true
-    login_attempts_threshold: 5
-  ```
+  If you had `http:` in `configuration.yaml`, Home Assistant imported it once and ignores it now. Check that your limit is really on that page, then delete the `http:` block.
 
-  Without it, Home Assistant never blocks anyone and you don't need this. Ban Allowlist tells you under **Settings → System → Repairs**.
+Without a limit you don't need this. Ban Allowlist tells you under **Settings → System → Repairs**.
 
 ## Install
 
-### With HACS
+### From the Marketplace
 
-1. In HACS, open the menu (⋮) → **Custom repositories**.
-2. Add `https://github.com/gwmiii/ha-ban-allowlist` with the type **Integration**.
-3. Find **Ban Allowlist**, download it, and restart Home Assistant.
+The Marketplace is built into Home Assistant 2026.11 and newer, where it replaced HACS.
+
+1. Go to **Settings → Marketplace**. You need to be an administrator. The first time, read the notice and select **I understand the risks and agree**.
+2. Select **Add from link** in the upper-right corner. Under **GitHub link**, enter `https://github.com/gwmiii/ha-ban-allowlist` and select **Add**. If you're asked for a type, choose **Integration**. The first time, Home Assistant asks you to connect a GitHub account.
+3. Open **Ban Allowlist** in the list, select **Install**, and **Install** again in the window. The setup page then opens by itself: select **Submit**, and go on with step 2 under **Set up**. If a restart is needed, a repair under **Settings → System → Repairs** reminds you and can do it for you.
+
+Used the Marketplace before? [**Open Ban Allowlist there directly**](https://my.home-assistant.io/redirect/hacs_repository/?owner=gwmiii&repository=ha-ban-allowlist&category=integration).
+
+Still on 2026.10? If you have HACS, open it: menu (⋮) → **Custom repositories**, add the same address as an **Integration**, download it, and restart. If not, install by hand.
 
 ### By hand
 
@@ -45,9 +51,9 @@ Everyone else is still banned as usual.
 
 ## Set up
 
-1. Go to **Settings → Devices & services → Add integration** and choose **Ban Allowlist**.
+1. If setup didn't open by itself, go to **Settings → Devices & services → Add integration** and choose **Ban Allowlist**.
 2. On its page, tap **Add protected device**.
-3. Pick a device from the list, or type its address. If you're holding the device you want to protect, choose **The device I'm using now**.
+3. Pick a device from the list, or type its address. If you're holding the device you want to protect, choose **The device I'm using now** (it's there when you're at home and not connected through a proxy).
 4. Check the name and address, and save. It works right away.
 
 Every protected device has its own row, where you can edit or delete it.
