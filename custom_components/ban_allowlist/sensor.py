@@ -10,8 +10,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .bans import allowed, current_bans
-from .const import SIGNAL_CHANGED
+from .bans import allowed, ban_count, bans_enabled, latest_bans
+from .const import MOST_LISTED, SIGNAL_CHANGED
 
 
 async def async_setup_entry(
@@ -28,6 +28,8 @@ class BannedAddresses(SensorEntity):
     _attr_has_entity_name = True
     _attr_should_poll = False
     _attr_state_class = SensorStateClass.MEASUREMENT
+    # long lists don't fit in the database, and it has no need for the names of your devices
+    _unrecorded_attributes = frozenset({"banned", "never_banned"})
 
     def __init__(self, entry: ConfigEntry) -> None:
         """Keep the entry: its options are the never-ban list."""
@@ -44,11 +46,11 @@ class BannedAddresses(SensorEntity):
         self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_CHANGED, self.async_write_ha_state))
 
     @property
-    def native_value(self) -> int:
-        """Return the number of banned addresses."""
-        return len(current_bans(self.hass))
+    def native_value(self) -> int | None:
+        """Return the number of banned addresses. Unknown when banning is off: 0 would look like all is well."""
+        return ban_count(self.hass) or (0 if bans_enabled(self.hass) else None)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return both lists."""
-        return {"banned": current_bans(self.hass), "never_banned": allowed(self._entry)}
+        """Return both lists, the first with only the latest bans."""
+        return {"banning_enabled": bans_enabled(self.hass), "banned": latest_bans(self.hass, MOST_LISTED), "never_banned": allowed(self._entry)}

@@ -10,6 +10,7 @@ import asyncio
 from collections.abc import Iterable
 import inspect
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
+from itertools import islice
 import logging
 from typing import Any
 
@@ -21,7 +22,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import yaml as yaml_util
 from homeassistant.util.file import write_utf8_file_atomic
 
-from .const import LOCK, MIN_PREFIX, SUBENTRY_DEVICE
+from .const import HOME_NETWORKS, LOCK, MIN_PREFIX, NOTICE_FILE, SUBENTRY_DEVICE, UNSAVED
 
 try:
     from homeassistant.components.http.ban import (
@@ -51,8 +52,10 @@ def supported(hass: HomeAssistant) -> bool:
         return False
     if (manager := hass.http.app.get(KEY_BAN_MANAGER)) is None:
         return True  # bans are simply switched off
+    add_ban = getattr(type(manager), "async_add_ban", None)  # the class: another integration may wrap it too
     return (
-        inspect.iscoroutinefunction(getattr(type(manager), "async_add_ban", None))  # the class: another integration may wrap it too
+        inspect.iscoroutinefunction(add_ban)
+        and [*inspect.signature(add_ban).parameters] == ["self", "remote_addr"]  # or our guard could make every ban fail
         and isinstance(getattr(manager, "ip_bans_lookup", None), dict)
         and isinstance(getattr(manager, "path", None), str)
         and KEY_FAILED_LOGIN_ATTEMPTS in hass.http.app
@@ -82,6 +85,21 @@ def normalize(text: str) -> str:
 def _unmap(addr: Address) -> Address:
     """::ffff:192.168.1.5 is 192.168.1.5."""
     return getattr(addr, "ipv4_mapped", None) or addr
+
+
+_HOME = [ip_network(n) for n in HOME_NETWORKS]
+_OWN: list[Network] = []  # the network Home Assistant itself is in, when that is an unusual one
+
+
+def set_own_networks(nets: list[Network]) -> None:
+    """Some homes use 172.17 to 172.31. Found out at every start."""
+    _OWN[:] = nets
+
+
+def is_home(item: str) -> bool:
+    """Is this address, or this whole network, one that home networks use?"""
+    net = ip_network(normalize(item.split("%")[0]))
+    return any(net.version == home.version and net.subnet_of(home) for home in (*_HOME, *_OWN))
 
 
 def networks(items: Iterable[str]) -> list[Network]:
@@ -114,7 +132,39 @@ def current_bans(hass: HomeAssistant) -> list[str]:
     """Every address Home Assistant is refusing right now."""
     if KEY_BAN_MANAGER is None or (manager := hass.http.app.get(KEY_BAN_MANAGER)) is None:
         return []
-    return sorted((str(ip) for ip in manager.ip_bans_lookup), key=sort_key)
+    return [str(ip) for ip in sorted(manager.ip_bans_lookup, key=lambda ip: (ip.version, int(ip)))]  # can be thousands
+
+
+def ban_count(hass: HomeAssistant) -> int:
+    """How many there are."""
+    manager = None if KEY_BAN_MANAGER is None else hass.http.app.get(KEY_BAN_MANAGER)
+    return len(manager.ip_bans_lookup) if manager else 0
+
+
+def latest_bans(hass: HomeAssistant, most: int) -> list[str]:
+    """The latest ones. This runs at every ban, so its cost must not grow with the number a stranger can cause."""
+    if KEY_BAN_MANAGER is None or (manager := hass.http.app.get(KEY_BAN_MANAGER)) is None:
+        return []
+    return [str(ip) for ip in sorted(islice(reversed(manager.ip_bans_lookup), most), key=lambda ip: (ip.version, int(ip)))]
+
+
+_SHARED = ip_network("100.64.0.0/10")  # Tailscale, and some internet providers
+
+
+def _nearby(addr: Address) -> bool:
+    """Not from the internet: a home network, a VPN, a container, or this machine."""
+    addr = _unmap(addr)
+    return addr.is_private or addr.is_loopback or addr.is_link_local or (addr.version == 4 and addr in _SHARED)
+
+
+def pickable(hass: HomeAssistant, most: int) -> list[str]:
+    """The blocked ones to choose from: every nearby one, and the latest of the others, as a stranger can cause thousands."""
+    if KEY_BAN_MANAGER is None or (manager := hass.http.app.get(KEY_BAN_MANAGER)) is None:
+        return []
+    near, far = [], []
+    for ip in reversed(manager.ip_bans_lookup):
+        (near if _nearby(ip) else far).append(ip)
+    return [str(ip) for ip in sorted((*near, *far[:most]), key=lambda ip: (ip.version, int(ip)))]
 
 
 def file_lock(hass: HomeAssistant) -> asyncio.Lock:
@@ -122,15 +172,15 @@ def file_lock(hass: HomeAssistant) -> asyncio.Lock:
     return hass.data.setdefault(LOCK, asyncio.Lock())
 
 
-def _drop_from_file(path: str, nets: list[Network]) -> set[str]:
-    """Remove matching addresses from ip_bans.yaml; returns the ones removed."""
+def _drop_from_file(path: str, nets: list[Network]) -> set[str] | None:
+    """Remove matching addresses from ip_bans.yaml; returns the ones removed, or None when that failed."""
     try:
         return _rewrite(path, nets)
     except FileNotFoundError:
         return set()
     except (HomeAssistantError, OSError) as err:
         _LOGGER.error("Could not update %s, so a lifted ban may come back after a restart: %s", path, err)
-        return set()
+        return None
 
 
 def _rewrite(path: str, nets: list[Network]) -> set[str]:
@@ -150,6 +200,17 @@ def _rewrite(path: str, nets: list[Network]) -> set[str]:
     return gone
 
 
+def _still_in_file(path: str, ips: set[str]) -> set[str]:
+    """Which of these would be blocked again after a restart?"""
+    try:
+        bans = yaml_util.load_yaml(path)
+    except FileNotFoundError:
+        return set()
+    except (HomeAssistantError, OSError):
+        return ips
+    return ips & {str(ip) for ip in bans} if isinstance(bans, dict) else set()
+
+
 async def async_lift(hass: HomeAssistant, nets: list[Network]) -> list[str]:
     """Unban now. Home Assistant checks its in-memory list on every request and reads the file only at startup: do both."""
     if not nets or KEY_BAN_MANAGER is None or (manager := hass.http.app.get(KEY_BAN_MANAGER)) is None:
@@ -161,8 +222,25 @@ async def async_lift(hass: HomeAssistant, nets: list[Network]) -> list[str]:
     attempts = hass.http.app[KEY_FAILED_LOGIN_ATTEMPTS]
     for ip in [ip for ip in attempts if matches(ip, nets)]:
         del attempts[ip]
+    unsaved: set[str] = hass.data.setdefault(UNSAVED, set())
     async with file_lock(hass):
         in_file = await hass.async_add_executor_job(_drop_from_file, manager.path, nets)
+        if in_file is None:
+            unsaved |= {str(ip) for ip in lifted}
+        elif unsaved:
+            unsaved &= await hass.async_add_executor_job(_still_in_file, manager.path, set(unsaved))
+    if unsaved:
+        persistent_notification.async_create(
+            hass,
+            f"{', '.join(sorted(unsaved, key=sort_key))} can log in again for now, but "
+            f"`{manager.path}` couldn't be changed. The block comes back when Home Assistant restarts.\n\n"
+            "Check that the file isn't damaged or read-only. The Home Assistant log has the details.",
+            "A block will come back after a restart",
+            NOTICE_FILE,
+        )
+    else:
+        persistent_notification.async_dismiss(hass, NOTICE_FILE)
+    in_file = in_file or set()
     out = {str(ip) for ip in lifted} | in_file
     if out and not manager.ip_bans_lookup:
         persistent_notification.async_dismiss(hass, NOTIFICATION_ID_BAN)

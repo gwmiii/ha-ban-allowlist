@@ -10,8 +10,9 @@ Failed logins from a listed address are still logged by Home Assistant. Only the
 
 from __future__ import annotations
 
-from ipaddress import ip_address
+from ipaddress import IPv4Address, IPv6Address, ip_address
 import logging
+import re
 from types import MappingProxyType
 
 from homeassistant.components import persistent_notification
@@ -20,23 +21,28 @@ from homeassistant.const import CONF_ADDRESS, EVENT_HOMEASSISTANT_STARTED, Platf
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
-from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 
-from . import bans, known
+from . import bans, history, known
 from .const import (
     CONF_OLD_LIST,
     DOMAIN,
+    EVENT_BANNED,
     EVENT_PREVENTED,
     ISSUE_BANS_OFF,
     ISSUE_LEFT_OUT,
     ISSUE_UNSUPPORTED,
+    NOTICE_BLOCKED,
+    NOTICE_FILE,
     SIGNAL_CHANGED,
     SUBENTRY_DEVICE,
+    TOLD,
 )
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 HA_BAN_TITLE = "Banning IP address"
+MOST_TOLD = 10  # addresses named in one notice
 
 
 def _issue(hass: HomeAssistant, issue: str, active: bool, severity: ir.IssueSeverity) -> None:
@@ -94,8 +100,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _issue(hass, ISSUE_UNSUPPORTED, not ok, ir.IssueSeverity.ERROR)
     if not ok:
         raise ConfigEntryError(translation_domain=DOMAIN, translation_key=ISSUE_UNSUPPORTED)
-    enabled = bans.bans_enabled(hass)
-    _issue(hass, ISSUE_BANS_OFF, not enabled, ir.IssueSeverity.WARNING)
+    entry.runtime_data = past = history.History(hass)
+    await past.async_load()
+    await known.learn_home(hass)
+    _issue(hass, ISSUE_BANS_OFF, not bans.bans_enabled(hass), ir.IssueSeverity.WARNING)
 
     devices, entities = dr.async_get(hass), er.async_get(hass)
     for device in dr.async_entries_for_config_entry(devices, entry.entry_id):  # 3.0 made one; it only clutters the page
@@ -103,21 +111,47 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             entities.async_update_entity(item.entity_id, device_id=None)  # or the sensor would be removed with it
         devices.async_remove_device(device.id)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    if not enabled:
-        return True
-
     app = hass.http.app
+    if bans.KEY_BAN_MANAGER not in app:  # nobody is blocked. Without a limit, earlier bans still count, so carry on
+
+        async def show_list(_hass: HomeAssistant, _entry: ConfigEntry) -> None:
+            async_dispatcher_send(hass, SIGNAL_CHANGED)
+
+        entry.async_on_unload(entry.add_update_listener(show_list))
+        return True
     manager = app[bans.KEY_BAN_MANAGER]
     nets = bans.networks(bans.allowed(entry))
     original_add_ban = manager.async_add_ban
     active = True
+    told: dict[bans.Address, None] = hass.data.setdefault(TOLD, {})  # in the order they were blocked
+
+    @callback
+    def tell(address: bans.Address | None = None) -> None:
+        """One notice of our own for everyone blocked since it was last closed, without those let back in."""
+        before = len(told)
+        for ip in [ip for ip in told if ip not in manager.ip_bans_lookup]:
+            del told[ip]
+        changed = len(told) != before
+        if address and address in manager.ip_bans_lookup:
+            told.pop(address, None)
+            told[address] = None
+            changed = True
+        if told and changed:
+            _tell_blocked(hass, entry, [str(ip) for ip in list(told)[-MOST_TOLD:]], len(told))
+        elif before and not told:
+            persistent_notification.async_dismiss(hass, NOTICE_BLOCKED)
+
+    entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_CHANGED, tell))
 
     @callback
     def fix_notice(change: persistent_notification.UpdateType, notes: dict) -> None:
         """Home Assistant posts "Banning IP address" after our guard returns.
 
-        If the address it names isn't banned, the notice is false: remove it. If it is, say who it is and how to undo it.
+        If the address it names isn't banned, the notice is false: remove it. If it is, ours says who it is and how to
+        undo it. Ours has its own id, or the next one from Home Assistant would replace it.
         """
+        if change is persistent_notification.UpdateType.REMOVED and NOTICE_BLOCKED in notes:
+            told.clear()
         note = notes.get(bans.NOTIFICATION_ID_BAN)
         if note is None or change is persistent_notification.UpdateType.REMOVED or note["title"] != HA_BAN_TITLE:
             return
@@ -126,25 +160,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         except (IndexError, ValueError):
             return
         if addr in manager.ip_bans_lookup:
-            hass.loop.call_soon(_tell_banned, hass, entry, str(addr))
-        elif bans.matches(addr, nets):
-            hass.loop.call_soon(persistent_notification.async_dismiss, hass, bans.NOTIFICATION_ID_BAN)
+            hass.loop.call_soon(tell, addr)
+        hass.loop.call_soon(persistent_notification.async_dismiss, hass, bans.NOTIFICATION_ID_BAN)
 
     entry.async_on_unload(persistent_notification.async_register_callback(hass, fix_notice))
 
-    async def guarded_add_ban(remote_addr: bans.Address) -> None:
-        if not active:  # unloaded, but another wrapper still calls us
-            await original_add_ban(remote_addr)
-            return
+    def report(remote_addr: bans.Address) -> None:
+        """A new ban: remember it and tell the sensor and automations."""
+        name = known.name_for(hass, str(remote_addr), bans.allowed(entry), sure=True)
+        past.add(str(remote_addr), name)
+        async_dispatcher_send(hass, SIGNAL_CHANGED)
+        hass.bus.async_fire(EVENT_BANNED, {"ip": str(remote_addr), "name": name})
+
+    async def guarded_add_ban(remote_addr: bans.Address) -> object:
+        if not active or not isinstance(remote_addr, (IPv4Address, IPv6Address)):
+            # unloaded, but another wrapper still calls us; or something we don't know: never stand in the way of a ban
+            return await original_add_ban(remote_addr)
         if not bans.matches(remote_addr, nets):
             async with bans.file_lock(hass):
                 # look again: it may have been protected while we waited for the lock
-                banned = not active or not bans.matches(remote_addr, nets)
-                if banned:
-                    await original_add_ban(remote_addr)
-            if banned:
-                async_dispatcher_send(hass, SIGNAL_CHANGED)
-                return
+                if not active or not bans.matches(remote_addr, nets):
+                    new = remote_addr not in manager.ip_bans_lookup
+                    try:
+                        return await original_add_ban(remote_addr)
+                    finally:  # when saving fails, 2026.10 raises, but the address is banned all the same
+                        if new and active and remote_addr in manager.ip_bans_lookup:
+                            report(remote_addr)
         attempts = app[bans.KEY_FAILED_LOGIN_ATTEMPTS].pop(remote_addr, 0)
         _LOGGER.warning(
             "Not banning %s after %s failed logins, it is on the allowlist. The 'Login attempt or request with invalid "
@@ -152,11 +193,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             remote_addr,
             attempts,
         )
-        name = known.name_for(hass, str(remote_addr), bans.allowed(entry)) or str(remote_addr)
+        name = known.name_for(hass, str(remote_addr), bans.allowed(entry), sure=True) or str(remote_addr)
         persistent_notification.async_create(
             hass,
             f"It used a wrong or old login {attempts} times. It's one of your protected devices, so it was **not** blocked.\n\n"
-            "This is usually an app that needs you to log out and back in. If it wasn't you, change your password.\n\n"
+            "This is usually an app that needs you to log out and back in. If you don't know why it happens, remove it from "
+            "your protected devices until you do: while it's protected, it can keep guessing passwords.\n\n"
             f"Address: {remote_addr}. The Home Assistant log shows which app it was.",
             f"{name} keeps failing to log in",
             f"{DOMAIN}_{remote_addr}",
@@ -191,18 +233,37 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+def _plain(name: str) -> str:
+    """A device picks its own name: don't let it become a link or a picture in our notifications. (Titles are shown as they are.)"""
+    return re.sub(r"([\\`*_\[\]<>()#!|~])", r"\\\1", name)
+
+
 @callback
-def _tell_banned(hass: HomeAssistant, entry: ConfigEntry, address: str) -> None:
-    """Replace Home Assistant's own notice (same id) with one that says who it is and how to undo it."""
-    name = known.name_for(hass, address, bans.allowed(entry))
-    persistent_notification.async_create(
-        hass,
-        f"{address} got the login wrong too many times, so Home Assistant blocked it.\n\n"
-        "**If it's yours:** open [Ban Allowlist](/config/integrations/integration/ban_allowlist), tap **Configure** and "
-        "choose it to let it back in.\n\n**If you don't recognise it,** leave it blocked.",
-        f"{name} was blocked" if name else "An unknown device was blocked",
-        bans.NOTIFICATION_ID_BAN,
+def _tell_blocked(hass: HomeAssistant, entry: ConfigEntry, addresses: list[str], total: int) -> None:
+    """Say who was blocked and how to undo it. Only the latest are named: there can be thousands."""
+    find = known.names(hass, bans.allowed(entry))
+    names = {ip: find(ip) or "" for ip in addresses}
+    how = (
+        "open [Ban Allowlist](/config/integrations/integration/ban_allowlist), tap **Configure**, then "
+        "**Let a blocked device back in**.\n\n"
     )
+    if total == 1:
+        ip, name = addresses[0], names[addresses[0]]
+        title = f"{name[0].upper()}{name[1:]} was blocked" if name else "An unknown device was blocked"
+        text = (
+            f"{ip} got the login wrong too many times, so Home Assistant blocked it.\n\n"
+            f"**If it's yours:** {how}**If you don't recognize it,** leave it blocked."
+        )
+    else:
+        title = f"{total} devices were blocked"
+        lines = [f"- {_plain(names[ip]) or 'Unknown device'} ({ip})" for ip in reversed(addresses)]
+        if (more := total - len(addresses)) > 0:
+            lines.append(f"- and {more} more")
+        text = (
+            "These got the login wrong too many times, so Home Assistant blocked them:\n\n" + "\n".join(lines) + "\n\n"
+            f"**If one is yours:** {how}**If you don't recognize them,** leave them blocked."
+        )
+    persistent_notification.async_create(hass, text, title, NOTICE_BLOCKED)
 
 
 def _once_started(hass: HomeAssistant, action):
@@ -225,10 +286,16 @@ def _once_started(hass: HomeAssistant, action):
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Take the guard away again."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        await entry.runtime_data.async_save()
+    return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Leave no notices behind."""
+    """Leave nothing behind."""
+    await history.store(hass).async_remove()
+    hass.data.pop(TOLD, None)
+    for notice in (NOTICE_BLOCKED, NOTICE_FILE):
+        persistent_notification.async_dismiss(hass, notice)
     for issue in (ISSUE_BANS_OFF, ISSUE_LEFT_OUT, ISSUE_UNSUPPORTED):
         ir.async_delete_issue(hass, DOMAIN, issue)

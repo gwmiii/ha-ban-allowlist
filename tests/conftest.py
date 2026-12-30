@@ -1,6 +1,7 @@
 """Fixtures: a Home Assistant with its web server and IP bans on."""
 
 import pytest
+from pytest_homeassistant_custom_component.common import async_mock_service
 
 from homeassistant.setup import async_setup_component
 
@@ -18,6 +19,7 @@ async def http(hass, tmp_path, hass_client_no_auth):
     hass.config.config_dir = str(tmp_path)
     assert await async_setup_component(hass, "http", {"http": {"ip_ban_enabled": True, "login_attempts_threshold": THRESHOLD}})
     assert await async_setup_component(hass, "api", {})
+    async_mock_service(hass, "homeassistant", "restart")  # called when new web settings are not confirmed in 5 minutes
     client = await hass_client_no_auth()
 
     async def status() -> int:

@@ -2,8 +2,12 @@
   "config": {
     "step": {
       "user": {
-        "title": "Never get locked out by your own phone",
-        "description": "Home Assistant blocks a device after too many failed logins. That stops strangers, but it can also lock out your own phone when an app keeps using an old login.\n\nHere you choose which devices are never blocked. **A protected device can keep guessing passwords**, so only add ones you trust.\n\nTap Submit, then **Add protected device** on the next page."
+        "title": "Stop your own phone from being locked out",
+        "description": "Home Assistant blocks a device after too many failed logins. That stops strangers, but it can also lock out your own phone when an app keeps using an old login.\n\nHere you choose which devices are never blocked. **A protected device can keep guessing passwords**, so only add ones you trust.\n\n**This is step 1 of 2, and nothing is protected yet.** Tap Submit, then **Add protected device** on the next page."
+      },
+      "user_off": {
+        "title": "Stop your own phone from being locked out",
+        "description": "**Home Assistant has no limit on failed logins right now, so it isn't blocking anyone new and this has nothing to do yet.** Go to **Settings → System → Network** and find **IP banning** in the HTTP server settings. Make sure **Enable IP banning** is on, turn **Unlimited login attempts** off, and set **Login attempts before ban** to 5. Then choose **Save and restart**.\n\nWhen Home Assistant is back, it asks about the new settings. Tap **Confirm** within 5 minutes, or the change is undone.\n\nHome Assistant blocks a device after too many failed logins. That stops strangers, but it can also lock out your own phone when an app keeps using an old login.\n\nHere you choose which devices are never blocked. **A protected device can keep guessing passwords**, so only add ones you trust.\n\n**This is step 1 of 2, and nothing is protected yet.** Tap Submit, then **Add protected device** on the next page."
       }
     },
     "abort": {
@@ -25,12 +29,12 @@
             "pick": "Device"
           },
           "data_description": {
-            "pick": "Not listed? Open Home Assistant on that device and add it from there, or type its address. It's in the device's Wi-Fi settings."
+            "pick": "Not listed? Open Home Assistant on that device and add it from there, or type its address. It's in the device's Wi-Fi settings. **The device I'm using now** is missing when you're away from home or connect through a proxy, your router or the cloud."
           }
         },
         "details": {
           "title": "Check the details",
-          "description": "**Addresses can change.** Your router may give this device a new one later, and then it isn't protected any more. To stop that, reserve its address in your router's settings.",
+          "description": "**Addresses can change.** Your router may give this device a new one later, and then it isn't protected any more. To stop that, reserve its address in your router's settings.\n\n**This is for the address with dots, like 192.168.1.20.** If your device opens Home Assistant with the longer kind of address, with colons (IPv6), it can still be blocked. Using Home Assistant's own dotted address in the app avoids that.",
           "data": {
             "name": "Name",
             "address": "Address"
@@ -54,7 +58,7 @@
         },
         "reconfigure": {
           "title": "Edit protected device",
-          "description": "If this device got blocked anyway, its address probably changed. Look it up in the device's Wi-Fi settings and enter it here.",
+          "description": "If this device got blocked anyway, its address probably changed. Look it up in the device's Wi-Fi settings and enter it here. If the blocked address had colons in it (IPv6), open Home Assistant by its dotted address instead, like 192.168.1.10.",
           "data": {
             "name": "Name",
             "address": "Address"
@@ -75,13 +79,28 @@
             "name": "Anything you'll recognize, like My phone.",
             "address": "The device's address on your home network, like 192.168.1.20."
           }
+        },
+        "shared": {
+          "title": "Many visitors can share this address",
+          "description": "Check this address before you protect it:\n\n{items}\n\nIt belongs to your router, a proxy or Home Assistant itself. Visitors from the internet can come in through it and look exactly like this address.\n\n**If you protect it, all of them can guess your password as often as they like**, and Home Assistant will never block them.\n\nIf your own device was blocked with this address, let it back in without protecting it, and log in again on the device.\n\n**If you aren't sure, close this window.** Nothing is changed.",
+          "data": {
+            "mine": "Protect it anyway"
+          }
+        },
+        "outside": {
+          "title": "Not from your home network",
+          "description": "This address doesn't look like it's from your home:\n\n{items}\n\n**This may be an attacker. Most failed logins from outside are strangers trying to break in.** If you protect one, it can guess your password as often as it likes, and Home Assistant will never block it.\n\nIt can also be you: through a VPN such as Tailscale (often 100.something), or with an address with colons (IPv6), which looks the same at home as outside.\n\nEven then, most of these addresses change, and strangers may be using it tomorrow. Logging in again on your device is usually the better fix.\n\nAddresses that start with 127 or 172 often belong to a proxy or an add-on. Protecting one of those protects everyone who comes in through it.\n\n**If you aren't sure, close this window.** Nothing is changed.",
+          "data": {
+            "mine": "I'm sure this address is mine"
+          }
         }
       },
       "error": {
         "bad_address": "That isn't an address. It should look like 192.168.1.20.",
         "host_bits": "This could mean one device or a whole network. For one device, leave off the slash and what comes after it. For a whole network, end it in .0, like 192.168.1.0/24.",
         "too_wide": "That covers too many addresses. A home network usually ends in /24.",
-        "duplicate": "This one is already protected."
+        "duplicate": "This one is already protected.",
+        "not_confirmed": "Turn this on to protect it, or close this window."
       },
       "abort": {
         "reconfigure_successful": "Saved. It works right away."
@@ -90,9 +109,35 @@
   },
   "options": {
     "step": {
+      "none": {
+        "title": "Nothing is blocked",
+        "description": "No device is blocked from logging in right now.\n\nTo change your protected devices, close this and use **Add protected device**, or the menu next to a device."
+      },
       "init": {
+        "title": "Ban Allowlist",
+        "description": "To change your protected devices, close this and use **Add protected device**, or the menu next to a device.",
+        "menu_options": {
+          "blocked": "Let a blocked device back in",
+          "recent": "See what was blocked lately",
+          "coffee": "Buy me a coffee ☕"
+        }
+      },
+      "off": {
+        "title": "Nobody new is being blocked",
+        "description": "**Home Assistant has no limit on failed logins, so Ban Allowlist has nothing to do.** Go to **Settings → System → Network** and find **IP banning** in the HTTP server settings. Make sure **Enable IP banning** is on, turn **Unlimited login attempts** off, and set **Login attempts before ban** to 5. Then choose **Save and restart**.\n\nWhen Home Assistant is back, it asks about the new settings. Tap **Confirm** within 5 minutes, or the change is undone.\n\nDevices that were blocked before can stay blocked. You can let them back in here.",
+        "menu_options": {
+          "blocked": "Let a blocked device back in",
+          "recent": "See what was blocked lately"
+        }
+      },
+      "coffee": {
+        "title": "Buy me a coffee",
+        "description": "Ban Allowlist is free. If it saved you from a lockout, you can [buy me a coffee]({link}).\n\nThank you!",
+        "submit": "Back"
+      },
+      "blocked": {
         "title": "Let a blocked device back in",
-        "description": "These devices failed to log in too many times and are blocked now.",
+        "description": "These devices failed to log in too many times and are blocked now.{more}",
         "data": {
           "blocked": "Blocked devices",
           "protect": "Never block them again"
@@ -102,19 +147,70 @@
           "protect": "Adds them to your protected devices. They can then keep guessing passwords."
         }
       },
-      "none": {
-        "title": "Nothing is blocked",
-        "description": "No device is blocked from logging in right now.\n\nTo change your protected devices, close this and use **Add protected device**, or the menu next to a device."
+      "recent": {
+        "title": "Blocked in the last 2 days",
+        "description": "Choose one to protect it, so it's never blocked again. If it's blocked now, that also lets it back in.\n\nA device that keeps getting blocked usually has an app with an old login. Logging out and back in there is the real fix.",
+        "data": {
+          "blocked": "Never block these again",
+          "older": "Show the last 30 days"
+        },
+        "data_description": {
+          "blocked": "Only choose ones you recognize. They can then keep guessing passwords.",
+          "older": "Turn this on and tap Submit to see older ones."
+        }
+      },
+      "recent_none": {
+        "title": "Nothing was blocked lately",
+        "description": "No unprotected device was blocked in the last 30 days."
+      },
+      "shared": {
+        "title": "Many visitors can share this address",
+        "description": "Check this before you protect it:\n\n{items}\n\nIt belongs to your router, a proxy or Home Assistant itself. Visitors from the internet can come in through it and look exactly like this address.\n\n**If you protect it, all of them can guess your password as often as they like**, and Home Assistant will never block them.\n\nIf your own device was blocked with this address, let it back in without protecting it, and log in again on the device.\n\n**If you aren't sure, close this window.** Nothing is changed.",
+        "data": {
+          "mine": "Protect it anyway"
+        }
+      },
+      "outside": {
+        "title": "Not from your home network",
+        "description": "These addresses don't look like they're from your home:\n\n{items}\n\n**This may be an attacker. Most failed logins from outside are strangers trying to break in.** If you protect one, it can guess your password as often as it likes, and Home Assistant will never block it.\n\nIt can also be you: through a VPN such as Tailscale (often 100.something), or with an address with colons (IPv6), which looks the same at home as outside.\n\nEven then, most of these addresses change, and strangers may be using it tomorrow. Logging in again on your device is usually the better fix.\n\nAddresses that start with 127 or 172 often belong to a proxy or an add-on. Protecting one of those protects everyone who comes in through it.\n\n**If you aren't sure, close this window.** Nothing is changed.",
+        "data": {
+          "mine": "I'm sure this address is mine"
+        }
+      },
+      "recent_older": {
+        "title": "Blocked in the last 30 days",
+        "description": "Choose one to protect it, so it's never blocked again. If it's blocked now, that also lets it back in.\n\nA device that keeps getting blocked usually has an app with an old login. Logging out and back in there is the real fix.",
+        "data": {
+          "blocked": "Never block these again",
+          "older": "Show the last 30 days"
+        },
+        "data_description": {
+          "blocked": "Only choose ones you recognize. They can then keep guessing passwords.",
+          "older": "Turn this off and tap Submit to see only the last 2 days."
+        }
+      },
+      "recent_quiet": {
+        "title": "Nothing was blocked in the last 2 days",
+        "description": "There are older ones. Turn on the switch and tap Submit to see them.",
+        "data": {
+          "older": "Show the last 30 days"
+        }
       }
     },
     "error": {
-      "none_selected": "Choose at least one device, or close this window."
+      "none_selected": "Choose at least one device, or close this window.",
+      "not_confirmed": "Turn this on to protect it, or close this window."
     }
   },
   "entity": {
     "sensor": {
       "banned": {
         "name": "Ban Allowlist banned IPs"
+      }
+    },
+    "binary_sensor": {
+      "banning": {
+        "name": "Ban Allowlist IP banning"
       }
     }
   },
@@ -129,8 +225,8 @@
       "description": "Home Assistant changed how it blocks devices, so **your protected devices can be blocked again**. Check for an update to Ban Allowlist."
     },
     "bans_off": {
-      "title": "Home Assistant isn't blocking anyone",
-      "description": "Ban Allowlist has nothing to do, because Home Assistant's own IP banning is off or has no limit set.\n\nTo use it, go to **Settings → System → Network**, open the HTTP server settings, and under **IP banning** turn it on and choose how many failed logins are allowed, such as 5. On older versions this is `ip_ban_enabled` and `login_attempts_threshold` under `http:` in configuration.yaml.\n\nIf you want to leave it off, you don't need Ban Allowlist."
+      "title": "Home Assistant has no limit on failed logins",
+      "description": "So it isn't blocking anyone new, and Ban Allowlist has nothing to do.\n\nGo to **Settings → System → Network** and find **IP banning** in the HTTP server settings. Make sure **Enable IP banning** is on, turn **Unlimited login attempts** off, and set **Login attempts before ban** to 5. Then choose **Save and restart**.\n\nWhen Home Assistant is back, it asks about the new settings. Tap **Confirm** within 5 minutes, or the change is undone.\n\nIf you want to leave it like this, you don't need Ban Allowlist."
     },
     "left_out": {
       "title": "Some addresses are no longer protected",
